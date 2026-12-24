@@ -1,0 +1,59 @@
+diff --git a/src/Pay/Notify.php b/src/Pay/Notify.php
+--- a/src/Pay/Notify.php
++++ b/src/Pay/Notify.php
+@@ -1,5 +1,15 @@
+ <?php
+ 
+ namespace App\Pay;
++
++class Notify
++{
++    public function handle(array $notify): void
++    {
++        if ($notify['trade_state'] === 'SUCCESS') {
++            Order::find($notify['out_trade_no'])->markPaid();
++        }
++    }
++}
+ 
+ // end
+diff --git a/src/Pay/RefundService.php b/src/Pay/RefundService.php
+--- a/src/Pay/RefundService.php
++++ b/src/Pay/RefundService.php
+@@ -1,4 +1,17 @@
+ <?php
+ 
+ namespace App\Pay;
+ 
++class RefundService
++{
++    public function refund(string $outTradeNo, float $amount): bool
++    {
++        // 先退款
++        $ok = Channel::refund($outTradeNo, $amount);
++        // 再回退权益
++        if ($ok) {
++            Benefit::revoke($outTradeNo);
++        }
++        return $ok;
++    }
++}
+diff --git a/src/Pay/WithdrawService.php b/src/Pay/WithdrawService.php
+--- a/src/Pay/WithdrawService.php
++++ b/src/Pay/WithdrawService.php
+@@ -1,3 +1,14 @@
+ <?php
+ 
+ namespace App\Pay;
++
++class WithdrawService
++{
++    public function withdraw(string $orderNo, int $cents): bool
++    {
++        $res = Channel::transfer($orderNo, $cents);
++        if ($res) {
++            Account::deduct($orderNo, $cents);
++        }
++        return $res;
++    }
++}

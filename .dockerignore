@@ -1,0 +1,12 @@
+.git
+node_modules
+lib
+dist
+coverage
+.nyc_output
+*.log
+.env
+.env.*
+!test/fixtures/**
+.DS_Store
+Thumbs.db

@@ -1,0 +1,12 @@
+{
+  "committerName": "dev-tester",
+  "diffs": [
+    {
+      "oldPath": "src/Pay/Notify.php",
+      "newPath": "src/Pay/Notify.php",
+      "deletedFile": false,
+      "binary": false,
+      "diff": "diff --git a/src/Pay/Notify.php b/src/Pay/Notify.php\n--- a/src/Pay/Notify.php\n+++ b/src/Pay/Notify.php\n@@ -1,5 +1,15 @@\n <?php\n \n namespace App\\Pay;\n+\n+class Notify\n+{\n+    public function handle(array $notify): void\n+    {\n+        if ($notify['trade_state'] === 'SUCCESS') {\n+            Order::find($notify['out_trade_no'])->markPaid();\n+        }\n+    }\n+}\n \n // end"
+    }
+  ]
+}

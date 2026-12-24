@@ -2,10 +2,15 @@
   "compilerOptions": {
     "esModuleInterop": true,
     "module": "commonjs",
+    "moduleResolution": "node",
     "strict": true,
     "declaration": true,
-    "target": "es6",
+    "target": "es2019",
+    "lib": ["es2019"],
     "sourceMap": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
     "baseUrl": "./",
     "outDir": "./lib",
     "rootDir": "./src"
@@ -14,6 +19,7 @@
     "node_modules",
     "**/*.test.ts",
     "test/**.ts",
+    "scripts",
     "lib",
     "dist"
   ]

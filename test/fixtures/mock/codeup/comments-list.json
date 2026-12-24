@@ -1,0 +1,11 @@
+{
+  "result": [
+    {
+      "id": 9001,
+      "comment_type": "GLOBAL_COMMENT",
+      "content": "## 🤖 AI 支付规范审查报告（AI 建议）\n\n- 审查状态：`completed`\n\n<!-- ai-review-key: mock-run-key -->",
+      "draft": false
+    }
+  ],
+  "total": 1
+}

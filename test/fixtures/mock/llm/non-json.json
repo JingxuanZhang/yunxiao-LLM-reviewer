@@ -1,0 +1,21 @@
+{
+  "id": "chatcmpl-mock-non-json",
+  "object": "chat.completion",
+  "created": 1735000002,
+  "model": "deepseek-v3",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "抱歉，我暂时无法按约定 JSON 格式输出审查结果，请人工审查该文件。"
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 900,
+    "completion_tokens": 24,
+    "total_tokens": 924
+  }
+}

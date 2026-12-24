@@ -1,23 +1,37 @@
 {
-  "name": "YunxiaoMRReviewStep",
+  "name": "yunxiao-review-step",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "云效 Flow 支付规范 AI 代码审查自定义步骤（fork 自 listener-He/yunxiao-LLM-reviewer）",
+  "main": "dist/index.js",
   "directories": {
     "lib": "lib"
   },
   "scripts": {
-    "test": "mocha -r ts-node/register test/**/*.spec.ts",
-    "build": "tsc && ncc build lib/index.js -o dist --source-map --license licenses.txt",
+    "prebuild": "npm run check:spec-sync",
+    "build:rules": "ts-node scripts/build-rule-packs.ts",
+    "build": "npm run build:rules && tsc && ncc build lib/index.js -o dist --source-map --license licenses.txt",
+    "check:spec-sync": "ts-node scripts/check-spec-sync.ts",
+    "test": "mocha -r ts-node/register \"test/**/*.spec.ts\"",
+    "review:local": "ts-node src/local_review.ts",
     "lint": "eslint src --ext .ts",
     "tsc": "tsc"
   },
-  "keywords": [],
+  "keywords": [
+    "yunxiao",
+    "flow",
+    "code-review",
+    "ai"
+  ],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "dependencies": {
     "@flow-step/step-toolkit": "^1.0.0",
-    "openai": "^4.61.1"
+    "axios": "^1.7.9",
+    "fast-glob": "^3.3.2",
+    "openai": "^4.61.1",
+    "p-limit": "^3.1.0",
+    "picomatch": "^2.3.1",
+    "yaml": "^2.5.1"
   },
   "devDependencies": {
     "@types/chai": "^4.3.4",
@@ -26,6 +40,7 @@
     "@types/mocha": "^10.0.1",
     "@types/node": "^18.11.18",
     "@types/openurl": "^1.0.3",
+    "@types/picomatch": "^2.3.2",
     "@types/readline-sync": "^1.4.8",
     "@types/sinon": "^10.0.13",
     "@types/tar": "^6.1.13",
@@ -35,6 +50,5 @@
     "sinon": "^15.0.1",
     "ts-node": "^10.9.1",
     "typescript": "^4.9.4"
-  },
-  "repository": "https://your-git-repo.com/your-step-namespace/your-step-repo.git"
+  }
 }

@@ -1,0 +1,5 @@
+{
+  "mockBehavior": "timeout",
+  "delayMs": 30000,
+  "description": "模拟 Codeup OpenAPI 请求超时，不返回响应体；测试辅助模块据此触发超时错误，不访问真实网络"
+}

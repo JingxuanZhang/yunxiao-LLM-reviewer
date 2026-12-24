@@ -1,0 +1,43 @@
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -1,2 +1,4 @@
+ # Fixture Repo
+ 
++Documentation refreshed for module layout.
++
+diff --git a/styles/app.css b/styles/app.css
+new file mode 100644
+--- /dev/null
++++ b/styles/app.css
+@@ -0,0 +1,7 @@
++.card {
++    padding: 12px;
++    border-radius: 8px;
++}
++
++.card__title {
++    font-weight: 600;
++}
+diff --git a/docs/guide.md b/docs/guide.md
+--- a/docs/guide.md
++++ b/docs/guide.md
+@@ -1,2 +1,4 @@
+ # Guide
+ 
++Describe the module boundaries here.
++
+diff --git a/test/UtilsTest.php b/test/UtilsTest.php
+new file mode 100644
+--- /dev/null
++++ b/test/UtilsTest.php
+@@ -0,0 +1,8 @@
++<?php
++
++class UtilsTest
++{
++    public function testNow(): void
++    {
++        assert(is_int(time()));
++    }
++}

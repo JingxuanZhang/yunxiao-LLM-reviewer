@@ -1,0 +1,4 @@
+{
+  "errorCode": "TooManyRequests",
+  "errorMessage": "Rate limit exceeded for Codeup OpenAPI, please retry later."
+}

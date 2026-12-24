@@ -1,0 +1,56 @@
+diff --git a/src/Pay/Notify.php b/src/Pay/Notify.php
+--- a/src/Pay/Notify.php
++++ b/src/Pay/Notify.php
+@@ -1,5 +1,12 @@
+ <?php
+ 
+ namespace App\Pay;
+ 
++class Notify
++{
++    public function handle(array $notify): void
++    {
++        // TODO: confirm via query api
++        Order::find($notify['out_trade_no']);
++    }
++}
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -1,2 +1,4 @@
+ # Fixture Repo
+ 
++Updated docs for payment module.
++
+diff --git a/src/Common/Utils.php b/src/Common/Utils.php
+--- a/src/Common/Utils.php
++++ b/src/Common/Utils.php
+@@ -1,3 +1,9 @@
+ <?php
+ 
+ namespace App\Common;
++
++class Utils
++{
++    public static function now(): int
++    {
++        return time();
++    }
++}
+diff --git a/vendor/ignored.php b/vendor/ignored.php
+new file mode 100644
+--- /dev/null
++++ b/vendor/ignored.php
+@@ -0,0 +1,3 @@
++<?php
++// ignored vendor file
++echo 'ignored';
+diff --git a/legacy/old-payment.php b/legacy/old-payment.php
+new file mode 100644
+--- /dev/null
++++ b/legacy/old-payment.php
+@@ -0,0 +1,4 @@
++<?php
++// legacy payment code ignored by reviews.ignores
++$amount = 10.00;
++echo $amount;

@@ -1,0 +1,14 @@
+diff --git a/src/Pay/Notify.php b/src/Pay/Notify.php
+--- a/src/Pay/Notify.php
++++ b/src/Pay/Notify.php
+@@ -5,9 +5,10 @@
+ class Notify
+ {
+     public function handle(array $notify): void
+     {
+         if ($notify['trade_state'] === 'SUCCESS') {
++            // TODO: add request id log
+             Order::find($notify['out_trade_no'])->markPaid();
+         }
+     }
+ }

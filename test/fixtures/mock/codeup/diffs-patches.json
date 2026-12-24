@@ -1,0 +1,18 @@
+{
+  "patches": [
+    {
+      "commitId": "basecommit000001",
+      "versionNo": 1,
+      "patchSetName": "base",
+      "patchSetBizId": "patch-base-001",
+      "relatedMergeItemType": "MERGE_TARGET"
+    },
+    {
+      "commitId": "headcommit000045",
+      "versionNo": 2,
+      "patchSetName": "head",
+      "patchSetBizId": "patch-head-002",
+      "relatedMergeItemType": "MERGE_SOURCE"
+    }
+  ]
+}

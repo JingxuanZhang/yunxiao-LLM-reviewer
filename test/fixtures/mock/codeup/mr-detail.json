@@ -1,0 +1,32 @@
+{
+  "ahead": 1,
+  "allRequirementsPass": true,
+  "author": {
+    "id": 1001,
+    "name": "dev-tester",
+    "username": "dev-tester"
+  },
+  "behind": 0,
+  "bizId": "mock-mr-biz-45",
+  "canRevertOrCherryPick": true,
+  "changeSizeBucket": "S",
+  "checkList": [],
+  "createFrom": "WEB",
+  "createTime": "2026-12-24T09:00:00+08:00",
+  "detailUrl": "https://codeup.aliyun.com/mock-org/mock-repo/change/45",
+  "hasReverted": false,
+  "localId": 45,
+  "mrType": "CODE_REVIEW",
+  "projectId": 10001,
+  "reviewers": [
+    {
+      "id": 1002,
+      "name": "reviewer-a",
+      "username": "reviewer-a"
+    }
+  ],
+  "sourceBranch": "feature/payment-callback",
+  "targetBranch": "main",
+  "title": "feat: 支付回调与退款逻辑调整",
+  "state": "OPEN"
+}

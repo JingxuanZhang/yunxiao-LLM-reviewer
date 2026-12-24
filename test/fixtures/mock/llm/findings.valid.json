@@ -1,0 +1,21 @@
+{
+  "id": "chatcmpl-mock-findings",
+  "object": "chat.completion",
+  "created": 1735000000,
+  "model": "deepseek-v3",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "```json\n{\n  \"findings\": [\n    {\n      \"ruleId\": \"PAY-CB-001\",\n      \"riskLevel\": \"high\",\n      \"line\": 8,\n      \"summary\": \"回调处理直接以通知状态作为支付成功依据\",\n      \"evidence\": \"if ($notify['trade_state'] === 'SUCCESS') {\",\n      \"reason\": \"回调可能伪造、延迟或丢失，未主动查询确认会导致资金与订单状态不一致\",\n      \"suggestion\": \"回调仅作为触发，先调用渠道查询接口确认 trade_state，再以幂等键推进订单状态\",\n      \"specRef\": {\n        \"document\": \"支付开发规范_精简版_V1.0.md\",\n        \"version\": \"V1.0\",\n        \"clause\": \"回调处理\"\n      },\n      \"confidence\": \"high\",\n      \"uncertainty\": \"\"\n    },\n    {\n      \"ruleId\": \"PAY-MONEY-001\",\n      \"riskLevel\": \"medium\",\n      \"line\": 8,\n      \"summary\": \"退款金额使用浮点数\",\n      \"evidence\": \"public function refund(string $outTradeNo, float $amount): bool\",\n      \"reason\": \"金额使用浮点数会产生精度误差，导致对账与资金不一致\",\n      \"suggestion\": \"金额统一使用最小货币单位整数并以高精度函数计算\",\n      \"specRef\": {\n        \"document\": \"支付开发规范_精简版_V1.0.md\",\n        \"version\": \"V1.0\",\n        \"clause\": \"金额单位与校验\"\n      },\n      \"confidence\": \"high\",\n      \"uncertainty\": \"\"\n    }\n  ]\n}\n```"
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 1200,
+    "completion_tokens": 260,
+    "total_tokens": 1460
+  }
+}

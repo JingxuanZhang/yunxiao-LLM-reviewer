@@ -1,0 +1,8 @@
+{
+  "error": {
+    "message": "Rate limit reached for model deepseek-v3 in organization mock. Please try again later.",
+    "type": "rate_limit_error",
+    "param": null,
+    "code": "rate_limit_exceeded"
+  }
+}

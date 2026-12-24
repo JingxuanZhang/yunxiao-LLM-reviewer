@@ -1,0 +1,24 @@
+name: yunxiao-review-step
+
+services:
+  review-step:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: yunxiao-review-step:local
+    working_dir: /workspace/yunxiao-review-step
+    environment:
+      NPM_CONFIG_REGISTRY: https://registry.npmmirror.com
+      REVIEW_FIXTURES_DIR: /workspace/fixtures
+      REPO_ROOT_IN_CONTAINER: /workspace/repo
+    volumes:
+      - ..:/workspace/yunxiao-review-step
+      - review-step-node_modules:/workspace/yunxiao-review-step/node_modules
+      - ${REPO_PATH:-../..}:/workspace/repo:ro
+      - ${FIXTURES_PATH:-../test/fixtures}:/workspace/fixtures:ro
+    tty: true
+    stdin_open: true
+    command: ["sleep", "infinity"]
+
+volumes:
+  review-step-node_modules:

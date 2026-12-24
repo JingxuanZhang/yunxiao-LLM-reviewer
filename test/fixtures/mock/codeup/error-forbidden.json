@@ -1,0 +1,4 @@
+{
+  "errorCode": "Forbidden",
+  "errorMessage": "Token does not have permission to write MR comments."
+}

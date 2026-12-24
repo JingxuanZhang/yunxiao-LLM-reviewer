@@ -1,0 +1,27 @@
+reviews:
+  ignores:
+    - "vendor/"
+    - "**/*.log"
+    - "/root-only.txt"
+    - "!vendor/keep-this.php"
+    - "**/legacy/**"
+  pack_instructions:
+    payment:
+      strategy: prepend
+      content: |
+        # 本公司支付业务背景
+        - 所有金额字段必须使用整数分，禁止 float 比较
+  path_instructions:
+    - path: "**/*Payment.php"
+      instructions:
+        payment:
+          strategy: replace
+          content: |
+            # 支付模块专用审查提示词
+            - 重点检查回调主动查询、退款先扣权益、出金先扣减
+    - path: "**/privacy/**"
+      instructions:
+        privacy-security:
+          strategy: append
+          content: |
+            - 额外检查密钥泄露与日志脱敏
