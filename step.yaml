@@ -1,9 +1,9 @@
 ---
-apiVersion: v3
+apiVersion: V2
 kind: DefaultJob
-id: 你的步骤ID
-name: 自动化AI代码审核
-description: 使用大模型来对codeup的merge request进行review，并自动提交评论
+id: PaymentSpecReviewStep
+name: 支付规范 AI 代码审查
+description: 基于支付开发规范精简版对 Codeup 合并请求进行 AI 风险审查，仅提供风险等级建议，最终合并由人工决策
 helpUrl: https://help.aliyun.com/zh/yunxiao/user-guide/use-flow-cli-to-customize-development-steps
 execution:
   executor: node
@@ -11,49 +11,171 @@ execution:
 items:
   - label: 模型名称
     name: modelName
-    type: dropdown
+    type: select
     datasource:
-    - label: deepseek-r1
-      value: deepseek-r1
-    - label: deepseek-v3
-      value: deepseek-v3
-    - label: qwen-max
-      value: qwen-max
-    - label: qwen-turbo-latest
-      value: qwen-turbo-latest
-    - label: qwen-turbo
-      value: qwen-turbo
-    - label: qwen-plus
-      value: qwen-plus
+      - label: deepseek-r1
+        value: deepseek-r1
+      - label: deepseek-v3
+        value: deepseek-v3
+      - label: qwen-max
+        value: qwen-max
+      - label: qwen-turbo-latest
+        value: qwen-turbo-latest
+      - label: qwen-turbo
+        value: qwen-turbo
+      - label: qwen-plus
+        value: qwen-plus
     value: deepseek-v3
-  - label: 云效token
-    name: yunxiaoToken
-    type: input
-    description: 可以引用私密配置项 ${YUNXIAO_TOKEN},需要在流水线编辑页的变量与缓存中配置该变量的具体值
-  - label: 模型BaseUrl
+    description: 使用的 OpenAI 兼容模型名称
+  - label: 模型服务地址
     name: aiBaseUrl
     type: input
-    description: 配置模型厂商API地址，默认为 "https://dashscope.aliyuncs.com/compatible-mode/v1"
     value: "https://dashscope.aliyuncs.com/compatible-mode/v1"
-  - label: APIKey
+    description: OpenAI 兼容接口 Base URL
+  - label: 模型 API Key
     name: dashscopeApikey
-    type: input
-    description: 可以引用私密配置项 ${BAILIAN_APIKEY},需要在流水线编辑页的变量与缓存中配置该变量的具体值
-  - label: 模型温度值
+    type: password
+    description: 模型服务 API Key，建议引用流水线私密变量 ${BAILIAN_APIKEY}
+  - label: 模型温度
     name: temperature
     type: input
-    description: 调用大模型时的温度值，默认为0.2
     value: "0.2"
-  - label: 大模型提示词
+    description: 采样温度，取值 0 到 2
+  - label: 旧版自定义提示词
     name: llmChatPrompt
-    type: input
-    description: "自定义系统提示词。若留空，将自动根据文件类型（Java/Go/Python/C++/Vue等）加载内置的架构师级评审Prompt，包含各语言的架构设计原则与开发规范。
-       内置Prompt会自动覆盖：
-          1. 逻辑错误/安全隐患/资源泄漏/并发问题
-          2. 语言特定的架构设计规范（如DDD、Clean Architecture）
-          3. 最佳实践与性能调优建议
-          4. 结构化JSON输出以实现精准行号定位
-       
-       若您选择自定义，请确保您的Prompt能指导模型输出符合插件解析要求的格式（建议参考内置Prompt逻辑）。"
+    type: textarea
     value: ""
-
+    description: 兼容旧参数；留空时使用规则包提示词，非空时作为附加指令且不能覆盖内置安全与输出契约
+  - label: 模型超时时间（毫秒）
+    name: llmTimeoutMs
+    type: input
+    value: "600000"
+    description: 单次模型调用超时时间，默认 600000 毫秒
+  - label: 云效 Token
+    name: yunxiaoToken
+    type: password
+    description: 云效访问令牌（代码只读 + 合并请求读写），建议引用流水线私密变量 ${YUNXIAO_TOKEN}
+  - label: 启用规则包
+    name: rulePacks
+    type: input
+    value: "payment"
+    description: 启用的规则包 ID，多个包以逗号或换行分隔；未知包会显式报错
+  - label: 仓库规则配置路径
+    name: configPath
+    type: input
+    value: ".aliyun/code/code_review.yaml"
+    description: 目标仓库规则配置文件路径，仅采用云效 reviews 根结构
+  - label: 额外忽略规则
+    name: ignorePaths
+    type: textarea
+    value: ""
+    description: 额外忽略 glob，每行一个，追加在仓库 reviews.ignores 之后，支持 ! 否定
+  - label: 额外知识文档路径
+    name: knowledgePaths
+    type: textarea
+    value: ""
+    description: 额外业务知识文档路径，每行一个精确路径或通配路径
+  - label: 自动发现项目约定文件
+    name: knowledgeDiscovery
+    type: checkbox
+    value: true
+    description: 是否按云效项目约定文件清单自动发现 AGENTS.md、CLAUDE.md、规则目录等知识文档
+  - label: 加载目录级约定文件
+    name: includeDirectoryKnowledge
+    type: checkbox
+    value: true
+    description: 是否加载待审文件最近祖先目录中的约定文件
+  - label: 单知识文档字节上限
+    name: maxKnowledgeDocBytes
+    type: input
+    value: "65536"
+    description: 单个知识文档内容字节上限，超出后按渐进披露截断或摘录
+  - label: 知识文档总字节上限
+    name: maxKnowledgeTotalBytes
+    type: input
+    value: "131072"
+    description: 全部知识文档累计注入字节上限
+  - label: 完整注入规则数上限
+    name: maxInlineRules
+    type: input
+    value: "12"
+    description: 渐进披露时默认完整注入的规则条数上限，其余仅提供规则索引
+  - label: 允许按需加载规则
+    name: enableLoadRulesTool
+    type: checkbox
+    value: true
+    description: 是否允许模型通过 load_rules 工具按需加载更多规则
+  - label: 上下文模式
+    name: contextMode
+    type: select
+    datasource:
+      - label: auto（尝试只读工具，不支持时自动降级）
+        value: auto
+      - label: single_shot（关闭工具循环）
+        value: single_shot
+    value: auto
+    description: 控制是否启用只读仓库上下文工具循环
+  - label: 单文件工具调用次数上限
+    name: toolMaxCalls
+    type: input
+    value: "8"
+    showCondition: ${contextMode} == "auto"
+    description: 单文件单次审查最多工具调用次数（含 load_rules）
+  - label: 单文件累计读取字节上限
+    name: toolMaxReadBytes
+    type: input
+    value: "524288"
+    showCondition: ${contextMode} == "auto"
+    description: 单文件审查中工具累计读取内容字节上限
+  - label: glob 结果上限
+    name: toolMaxGlobResults
+    type: input
+    value: "50"
+    showCondition: ${contextMode} == "auto"
+    description: 单次 glob 工具返回结果条数上限
+  - label: grep 命中上限
+    name: toolMaxGrepResults
+    type: input
+    value: "50"
+    showCondition: ${contextMode} == "auto"
+    description: 单次 grep 工具返回命中条数上限
+  - label: 并发审查数
+    name: concurrency
+    type: input
+    value: "5"
+    description: 并发审查文件数上限，取值 1 到 10
+  - label: 单文件 diff 字节上限
+    name: maxDiffBytesPerFile
+    type: input
+    value: "200000"
+    description: 发送给模型的单文件 diff 上下文字节上限
+  - label: 发布存量历史问题
+    name: includePreexisting
+    type: checkbox
+    value: false
+    description: 是否发布不属于本次新增/修改行的存量历史问题，默认关闭
+  - label: 跳过时发布摘要
+    name: notifyOnSkip
+    type: checkbox
+    value: false
+    description: 无审查目标或被全部忽略时是否发布低风险信息摘要
+  - label: 无发现时发布摘要
+    name: postSummaryWhenNoFindings
+    type: checkbox
+    value: true
+    description: 审查完成且无发现时是否发布简短摘要
+  - label: 评论去重
+    name: dedupeComments
+    type: checkbox
+    value: true
+    description: 是否按幂等 run key 查询已有评论避免重复刷屏
+  - label: 基础设施失败策略
+    name: infraFailureMode
+    type: select
+    datasource:
+      - label: mark_unavailable（显式不可用，不阻断）
+        value: mark_unavailable
+      - label: fail_step（步骤失败）
+        value: fail_step
+    value: mark_unavailable
+    description: 模型或 Codeup 基础设施不可用时的处理策略；任何情况下都不会伪装成审查通过
