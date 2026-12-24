@@ -397,4 +397,5 @@ export interface ReviewReport {
     partialErrors: PartialError[]
     humanDecisionNotice: string
     generatedAt: string
+    reviewedFileCount?: number
 }

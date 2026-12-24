@@ -163,7 +163,7 @@ export interface LogSink {
     debug?(message: string): void
 }
 
-const defaultSink: LogSink = {
+const flowSink: LogSink = {
     info(message: string) {
         step.info(message)
     },
@@ -175,6 +175,29 @@ const defaultSink: LogSink = {
     },
     debug(message: string) {
         step.debug(message)
+    }
+}
+
+let activeDefaultSink: LogSink = flowSink
+
+export function setDefaultLogSink(sink: LogSink | null): void {
+    activeDefaultSink = sink ?? flowSink
+}
+
+const defaultSink: LogSink = {
+    info(message: string) {
+        activeDefaultSink.info(message)
+    },
+    warning(message: string) {
+        activeDefaultSink.warning(message)
+    },
+    error(message: string) {
+        activeDefaultSink.error(message)
+    },
+    debug(message: string) {
+        if (typeof activeDefaultSink.debug === 'function') {
+            activeDefaultSink.debug(message)
+        }
     }
 }
 

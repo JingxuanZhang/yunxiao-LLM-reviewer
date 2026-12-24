@@ -1,3 +1,5 @@
+import type {ChangeType, ChangedFile, DiffHunk} from './types'
+
 export class CodeReviewPatch {
     commitId!: string
     versionNo!: number
@@ -105,15 +107,33 @@ export class Hunk {
     fileName: string
     lineNumber: number
     diff: string
+    addedLines?: number[]
 
-    constructor(fileName: string, lineNumber: number, diff: string) {
+    constructor(fileName: string, lineNumber: number, diff: string, addedLines?: number[]) {
         this.fileName = fileName
         this.lineNumber = lineNumber
         this.diff = diff
+        if (addedLines !== undefined) {
+            this.addedLines = addedLines
+        }
     }
 }
 
 const hunkStartReg = /@@ -(\d+),\d+ \+(\d+),\d+ @@/
+
+function headerContextOffset(hunkHeaderLine: string): number {
+    const match = hunkHeaderLine.match(/@@\s+-[^@]+\+[^@]+@@\s+(.+)$/)
+    if (!match) {
+        return 0
+    }
+    const suffix = match[1].trim()
+    // Some Go struct/function hunks include the declaration line in the
+    // header context text instead of repeating it in the hunk body.
+    if (/^(?:type|func|interface|struct)\b/.test(suffix)) {
+        return 1
+    }
+    return 0
+}
 
 export class CompareResult {
     diffs: PatchDiff[]
@@ -142,7 +162,12 @@ export class CompareResult {
     getHunks(): Hunk[] {
         return this.diffs.flatMap(diff => {
             // 将差异字符串拆分成行数组
-            const lines = diff.diff.split('\n')
+            const rawLines = diff.diff.split('\n')
+            const headerIndex = rawLines.findIndex(line => line.startsWith('--- '))
+            const lines = headerIndex > 0 ? rawLines.slice(headerIndex) : rawLines
+            if (lines.length < 2) {
+                return []
+            }
 
             // 判断是否为新增文件（旧文件是 /dev/null）
             const isNewFile = lines[0].startsWith('--- /dev/null')
@@ -275,7 +300,8 @@ export class CompareResult {
         // 匹配hunk开始的正则表达式
         const hunkMatch = lines[lineNumber].match(hunkStartReg)
         // 解析当前hunk中的起始行号
-        let lineInCurrentHunk = parseInt(hunkMatch![2], 10)
+        let lineInCurrentHunk =
+            parseInt(hunkMatch![2], 10) + headerContextOffset(lines[lineNumber])
         lineNumber++
 
         // 遍历当前hunk，寻找第一个添加的行
@@ -326,4 +352,366 @@ export class CompareResult {
         // 将差异块行数组连接成单个字符串并返回
         return hunkDiffLines.join('\n')
     }
+}
+
+export interface ParsedHunkHeader {
+    oldStart: number
+    oldCount: number
+    newStart: number
+    newCount: number
+}
+
+export function parseHunkHeader(line: string): ParsedHunkHeader | null {
+    const match = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/)
+    if (!match) {
+        return null
+    }
+    return {
+        oldStart: parseInt(match[1], 10),
+        oldCount: match[2] === undefined ? 1 : parseInt(match[2], 10),
+        newStart: parseInt(match[3], 10),
+        newCount: match[4] === undefined ? 1 : parseInt(match[4], 10)
+    }
+}
+
+function normalizeDiffPath(rawPath: string | undefined | null): string {
+    if (!rawPath) {
+        return ''
+    }
+    let value = rawPath.trim()
+    if (value === '/dev/null') {
+        return ''
+    }
+    if (value.startsWith('"') && value.endsWith('"')) {
+        value = value.slice(1, -1)
+    }
+    value = value.replace(/\\/g, '/')
+    if (value.startsWith('a/') || value.startsWith('b/')) {
+        value = value.slice(2)
+    }
+    while (value.startsWith('./')) {
+        value = value.slice(2)
+    }
+    return value
+}
+
+interface ParsedSectionHunk extends DiffHunk {
+    rawDiff: string
+}
+
+function parseSectionHunks(lines: string[], fileName: string): {
+    hunks: DiffHunk[]
+    addedLineNumbers: number[]
+} {
+    const hunks: DiffHunk[] = []
+    const allAdded = new Set<number>()
+    let index = 0
+    while (index < lines.length) {
+        const header = parseHunkHeader(lines[index])
+        if (!header) {
+            index++
+            continue
+        }
+        const hunkLines: string[] = [lines[index]]
+        let newLine = header.newStart + headerContextOffset(lines[index])
+        const addedLines: number[] = []
+        index++
+        while (index < lines.length) {
+            const line = lines[index]
+            if (parseHunkHeader(line)) {
+                break
+            }
+            if (line.startsWith('diff --git ')) {
+                break
+            }
+            hunkLines.push(line)
+            if (line.startsWith('+') && !line.startsWith('+++ ')) {
+                addedLines.push(newLine)
+                allAdded.add(newLine)
+                newLine++
+            } else if (line.startsWith(' ')) {
+                newLine++
+            } else if (line.startsWith('-')) {
+                // deleted line: target line number does not advance
+            } else if (line.startsWith('\\')) {
+                // "\ No newline at end of file"
+            } else if (line.length === 0) {
+                // Some diffs may include trailing empty line; treat as context only
+                // if it appears inside a hunk it usually represents an empty context line.
+                newLine++
+            }
+            index++
+        }
+        const uniqueAdded = Array.from(new Set(addedLines)).sort((a, b) => a - b)
+        const diff = hunkLines.join('\n')
+        hunks.push({
+            fileName,
+            startLine: uniqueAdded.length > 0 ? uniqueAdded[0] : header.newStart,
+            diff,
+            addedLines: uniqueAdded,
+            truncated: false
+        })
+    }
+    return {
+        hunks,
+        addedLineNumbers: Array.from(allAdded).sort((a, b) => a - b)
+    }
+}
+
+export interface ParsedDiffFile {
+    fileName: string
+    oldPath?: string
+    changeType: ChangeType
+    diff: string
+    hunks: DiffHunk[]
+    addedLineNumbers: number[]
+    diffBytes: number
+}
+
+export function parseDiffSection(
+    section: string,
+    fallback?: Partial<Pick<PatchDiff, 'newPath' | 'oldPath' | 'deletedFile' | 'binary'>>
+): ParsedDiffFile | null {
+    const normalized = section.replace(/\r\n?/g, '\n')
+    const lines = normalized.split('\n')
+    let gitOldPath = ''
+    let gitNewPath = ''
+    let oldHeaderPath = ''
+    let newHeaderPath = ''
+    let isBinary = fallback?.binary === true
+    let isDeleted = fallback?.deletedFile === true
+    let isNew = false
+    let isRenamed = false
+    let renameFrom = ''
+    let renameTo = ''
+
+    for (const line of lines) {
+        if (line.startsWith('diff --git ')) {
+            const match = line.match(/^diff --git a\/(.+?) b\/(.+)$/)
+            if (match) {
+                gitOldPath = match[1]
+                gitNewPath = match[2]
+            }
+        } else if (line.startsWith('--- ')) {
+            oldHeaderPath = line.slice(4).trim()
+            if (oldHeaderPath === '/dev/null') {
+                isNew = true
+            }
+        } else if (line.startsWith('+++ ')) {
+            newHeaderPath = line.slice(4).trim()
+            if (newHeaderPath === '/dev/null') {
+                isDeleted = true
+            }
+        } else if (line.startsWith('deleted file mode')) {
+            isDeleted = true
+        } else if (line.startsWith('new file mode')) {
+            isNew = true
+        } else if (
+            line.startsWith('Binary files ') ||
+            line.startsWith('GIT binary patch')
+        ) {
+            isBinary = true
+        } else if (line.startsWith('rename from ')) {
+            isRenamed = true
+            renameFrom = line.slice('rename from '.length).trim()
+        } else if (line.startsWith('rename to ')) {
+            isRenamed = true
+            renameTo = line.slice('rename to '.length).trim()
+        }
+    }
+
+    const oldPathRaw =
+        normalizeDiffPath(oldHeaderPath) ||
+        normalizeDiffPath(renameFrom) ||
+        normalizeDiffPath(gitOldPath) ||
+        normalizeDiffPath(fallback?.oldPath)
+    const newPathRaw =
+        normalizeDiffPath(newHeaderPath) ||
+        normalizeDiffPath(renameTo) ||
+        normalizeDiffPath(gitNewPath) ||
+        normalizeDiffPath(fallback?.newPath)
+    const fileName = newPathRaw || oldPathRaw
+    if (!fileName) {
+        return null
+    }
+    let changeType: ChangeType = 'modified'
+    if (isBinary) {
+        changeType = 'binary'
+    } else if (isDeleted || !newPathRaw) {
+        changeType = 'deleted'
+    } else if (isNew || (!oldPathRaw && newPathRaw)) {
+        changeType = 'added'
+    } else if (isRenamed || (oldPathRaw && newPathRaw && oldPathRaw !== newPathRaw)) {
+        changeType = 'renamed'
+    }
+
+    if (isBinary) {
+        return {
+            fileName,
+            oldPath: oldPathRaw || undefined,
+            changeType,
+            diff: normalized,
+            hunks: [],
+            addedLineNumbers: [],
+            diffBytes: Buffer.byteLength(normalized, 'utf8')
+        }
+    }
+    if (changeType === 'deleted') {
+        return {
+            fileName,
+            oldPath: oldPathRaw || undefined,
+            changeType,
+            diff: normalized,
+            hunks: [],
+            addedLineNumbers: [],
+            diffBytes: Buffer.byteLength(normalized, 'utf8')
+        }
+    }
+    const parsed = parseSectionHunks(lines, fileName)
+    return {
+        fileName,
+        oldPath:
+            oldPathRaw && oldPathRaw !== fileName ? oldPathRaw : undefined,
+        changeType,
+        diff: normalized,
+        hunks: parsed.hunks,
+        addedLineNumbers: parsed.addedLineNumbers,
+        diffBytes: Buffer.byteLength(normalized, 'utf8')
+    }
+}
+
+export function splitUnifiedDiffSections(rawDiff: string): string[] {
+    const normalized = rawDiff.replace(/\r\n?/g, '\n')
+    const lines = normalized.split('\n')
+    const sections: string[][] = []
+    let current: string[] | null = null
+    for (const line of lines) {
+        if (line.startsWith('diff --git ')) {
+            if (current) {
+                sections.push(current)
+            }
+            current = [line]
+        } else if (
+            current === null &&
+            line.startsWith('--- ') &&
+            current === null
+        ) {
+            current = [line]
+        } else if (current) {
+            current.push(line)
+        }
+    }
+    if (current) {
+        sections.push(current)
+    }
+    if (sections.length === 0) {
+        return normalized.trim().length > 0 ? [normalized] : []
+    }
+    return sections.map(section => section.join('\n'))
+}
+
+export function parseUnifiedDiffToParsedFiles(
+    rawDiff: string
+): ParsedDiffFile[] {
+    const sections = splitUnifiedDiffSections(rawDiff)
+    const files: ParsedDiffFile[] = []
+    for (const section of sections) {
+        const parsed = parseDiffSection(section)
+        if (parsed) {
+            files.push(parsed)
+        }
+    }
+    return files
+}
+
+export function parseUnifiedDiffToChangedFiles(
+    rawDiff: string
+): ChangedFile[] {
+    return parseUnifiedDiffToParsedFiles(rawDiff).map(file => ({
+        fileName: file.fileName,
+        oldPath: file.oldPath,
+        changeType: file.changeType,
+        ignored: false,
+        candidatePacks: [],
+        hunks: file.hunks,
+        addedLineNumbers: file.addedLineNumbers,
+        diffBytes: file.diffBytes
+    }))
+}
+
+export function parsePatchDiffsToChangedFiles(
+    diffs: PatchDiff[]
+): ChangedFile[] {
+    const parsedFiles: ParsedDiffFile[] = []
+    for (const patch of diffs) {
+        if (!patch || typeof patch.diff !== 'string') {
+            continue
+        }
+        const sections = splitUnifiedDiffSections(patch.diff)
+        if (sections.length === 0) {
+            continue
+        }
+        for (const section of sections) {
+            const parsed = parseDiffSection(section, {
+                newPath: patch.newPath,
+                oldPath: patch.oldPath,
+                deletedFile: patch.deletedFile,
+                binary: patch.binary
+            })
+            if (parsed) {
+                parsedFiles.push(parsed)
+            }
+        }
+    }
+    return parsedFiles.map(file => ({
+        fileName: file.fileName,
+        oldPath: file.oldPath,
+        changeType: file.changeType,
+        ignored: false,
+        candidatePacks: [],
+        hunks: file.hunks,
+        addedLineNumbers: file.addedLineNumbers,
+        diffBytes: file.diffBytes
+    }))
+}
+
+export function getAddedLineNumbersFromHunks(hunks: Hunk[]): number[] {
+    const set = new Set<number>()
+    for (const hunk of hunks) {
+        if (hunk.addedLines && hunk.addedLines.length > 0) {
+            for (const line of hunk.addedLines) {
+                if (Number.isInteger(line) && line > 0) {
+                    set.add(line)
+                }
+            }
+            continue
+        }
+        const lines = hunk.diff.split('\n')
+        let index = 0
+        while (index < lines.length) {
+            const header = parseHunkHeader(lines[index])
+            if (!header) {
+                index++
+                continue
+            }
+            let newLine = header.newStart + headerContextOffset(lines[index])
+            index++
+            while (index < lines.length) {
+                const line = lines[index]
+                if (parseHunkHeader(line)) {
+                    break
+                }
+                if (line.startsWith('+') && !line.startsWith('+++ ')) {
+                    set.add(newLine)
+                    newLine++
+                } else if (line.startsWith(' ')) {
+                    newLine++
+                } else if (line.length === 0) {
+                    newLine++
+                }
+                index++
+            }
+        }
+    }
+    return Array.from(set).sort((a, b) => a - b)
 }

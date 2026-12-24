@@ -3,6 +3,13 @@ import * as step from '@flow-step/step-toolkit'
 import {ReviewResult} from './llm_chat'
 import CodeSource from './code_source'
 import {CompareResult} from './code_review_patch'
+import {
+    classifyError,
+    codeupApiError,
+    codeupPermissionError,
+    isStepError
+} from './util/errors'
+import {redactText, safeWarn} from './util/logger'
 
 /**
  * Merge Request 响应类定义
@@ -207,6 +214,85 @@ export interface RequirementRuleItem {
 }
 
 
+export interface CodeupCommentItem {
+    id?: number | string
+    comment_type?: string
+    content?: string
+    file_path?: string
+    line_number?: number
+    draft?: boolean
+    resolved?: boolean
+    [key: string]: unknown
+}
+
+export interface CreateCommentRequest {
+    commentType: 'INLINE_COMMENT' | 'GLOBAL_COMMENT'
+    content: string
+    filePath?: string
+    lineNumber?: number
+    fromPatchSetId: string
+    toPatchSetId: string
+    draft?: boolean
+    resolved?: boolean
+}
+
+export interface CodeupClientOptions {
+    retryBaseDelayMs?: number
+    maxRetries?: number
+    requestTimeoutMs?: number
+    sleep?: (ms: number) => Promise<void>
+}
+
+function defaultSleep(ms: number): Promise<void> {
+    return new Promise(resolve => setTimeout(resolve, ms))
+}
+
+function escapeHtmlContent(content: string): string {
+    const markerRegex = /<!--\s*ai-review-key:\s*([^>]+?)\s*-->/g
+    const markers: string[] = []
+    const masked = content.replace(markerRegex, match => {
+        const token = `__AI_REVIEW_KEY_${markers.length}__`
+        markers.push(match)
+        return token
+    })
+    let escaped = masked
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&apos;')
+    markers.forEach((marker, index) => {
+        escaped = escaped.split(`__AI_REVIEW_KEY_${index}__`).join(marker)
+    })
+    return escaped
+}
+
+function shouldRetryCodeupError(error: unknown): boolean {
+    if (isStepError(error)) {
+        return error.retriable
+    }
+    const shape = error as {
+        status?: number
+        code?: string
+        response?: {status?: number}
+        message?: string
+    }
+    const status = shape?.status ?? shape?.response?.status
+    if (status === 429 || (typeof status === 'number' && status >= 500)) {
+        return true
+    }
+    const code = String(shape?.code ?? '').toLowerCase()
+    const message = String(shape?.message ?? '').toLowerCase()
+    return (
+        code.includes('econnreset') ||
+        code.includes('econnrefused') ||
+        code.includes('etimedout') ||
+        code.includes('econnaborted') ||
+        message.includes('timeout') ||
+        message.includes('temporarily unavailable')
+    )
+}
+
 class CodeupClient {
     private baseUrl: string
     private token: string
@@ -214,14 +300,78 @@ class CodeupClient {
     private repoUrl: string
     private repoId: number
     private mrLocalId: number
+    private readonly maxRetries: number
+    private readonly retryBaseDelayMs: number
+    private readonly requestTimeoutMs: number
+    private readonly sleep: (ms: number) => Promise<void>
 
-    constructor(token: string, orgId: string, source: CodeSource) {
+    constructor(
+        token: string,
+        orgId: string,
+        source: CodeSource,
+        options: CodeupClientOptions = {}
+    ) {
         this.baseUrl = 'https://openapi-rdc.aliyuncs.com/oapi/v1/codeup'
         this.token = token
         this.orgId = orgId
         this.repoUrl = source.data.repo
         this.repoId = source?.data?.projectId
         this.mrLocalId = source?.data?.codeupMrLocalId
+        this.maxRetries = options.maxRetries ?? 3
+        this.retryBaseDelayMs = options.retryBaseDelayMs ?? 500
+        this.requestTimeoutMs = options.requestTimeoutMs ?? 120000
+        this.sleep = options.sleep ?? defaultSleep
+    }
+
+    private headers(): Record<string, string> {
+        return {
+            'Content-Type': 'application/json',
+            'x-yunxiao-token': this.token
+        }
+    }
+
+    private async requestWithRetry<T>(
+        context: string,
+        fn: () => Promise<T>
+    ): Promise<T> {
+        let lastError: unknown
+        for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
+            try {
+                return await fn()
+            } catch (error) {
+                lastError = error
+                if (attempt >= this.maxRetries || !shouldRetryCodeupError(error)) {
+                    break
+                }
+                const delay = this.retryBaseDelayMs * Math.pow(2, attempt)
+                safeWarn(
+                    `[codeup] ${context} 请求失败，第 ${attempt + 1} 次重试，等待 ${delay}ms (${redactText(
+                        error instanceof Error ? error.message : String(error)
+                    )})`
+                )
+                await this.sleep(delay)
+            }
+        }
+        const classified = classifyError(lastError, 'codeup')
+        if (classified.category === 'codeup_permission') {
+            throw codeupPermissionError(classified.message, {
+                statusCode: classified.statusCode,
+                cause: lastError
+            })
+        }
+        throw codeupApiError(classified.message, {
+            retriable: classified.retriable,
+            statusCode: classified.statusCode,
+            cause: lastError
+        })
+    }
+
+    private logRequestFailure(context: string, error: unknown): void {
+        safeWarn(
+            `[codeup] ${context} 失败: ${redactText(
+                error instanceof Error ? error.message : String(error)
+            )}`
+        )
     }
 
     /**
@@ -231,31 +381,48 @@ class CodeupClient {
      * @param ref 指定的ref，可以是分支名或提交ID
      * @returns 返回一个Promise，解析为文件内容
      */
-    public async getFileBlob(filePath: string, ref: string): Promise<string> {
-        const url = `${this.baseUrl}/organizations/${this.orgId}/repositories/${this.repoId}/files/${encodeURIComponent(filePath)}?ref=${ref}`
+    public async getFileContent(
+        filePath: string,
+        ref: string
+    ): Promise<string | null> {
+        const url = `${this.baseUrl}/organizations/${this.orgId}/repositories/${this.repoId}/files/${encodeURIComponent(filePath)}?ref=${encodeURIComponent(ref)}`
         try {
-            const response: AxiosResponse = await axios.get(url, {
-                headers: {
-                    'Content-Type': 'application/json',
-                    'x-yunxiao-token': this.token
-                }
-            })
-            // 假设返回的数据结构中 content 字段包含文件内容
-            if (!response.data) {
-                return "";
+            const response: AxiosResponse = await this.requestWithRetry(
+                `getFileContent ${filePath}`,
+                () =>
+                    axios.get(url, {
+                        headers: this.headers(),
+                        timeout: this.requestTimeoutMs
+                    })
+            )
+            const data = response.data
+            if (!data || typeof data !== 'object') {
+                return ''
             }
-            if (!response.data.content) {
-                return "";
+            if (data.content === undefined || data.content === null) {
+                return ''
             }
-            if (!response.data.encoding || response.data.encoding === 'text') {
-                return response.data.content
+            if (!data.encoding || data.encoding === 'text') {
+                return String(data.content)
             }
-            // content base64
-            return Buffer.from(response.data.content, 'base64').toString('utf-8')
+            return Buffer.from(String(data.content), 'base64').toString('utf-8')
         } catch (error) {
-            step.error(`Query ref: ${ref} fileContent path: ${filePath} Error fetching file ${filePath} blob: ${error}`, )
-            return "";
+            const shape = error as {
+                category?: string
+                statusCode?: number
+                status?: number
+            }
+            if (shape?.statusCode === 404 || shape?.status === 404) {
+                return null
+            }
+            this.logRequestFailure(`getFileContent ${filePath}`, error)
+            return null
         }
+    }
+
+    public async getFileBlob(filePath: string, ref: string): Promise<string> {
+        const content = await this.getFileContent(filePath, ref)
+        return content ?? ''
     }
 
 
@@ -267,22 +434,18 @@ class CodeupClient {
     public async getMergeRequest(): Promise<MergeRequestResponse> {
         // 构造请求URL
         const url = `${this.baseUrl}/organizations/${this.orgId}/repositories/${this.repoId}/changeRequests/${this.mrLocalId}`
-
         try {
-            // 发送GET请求获取MR详情
-            const response: AxiosResponse = await axios.get(url, {
-                headers: {
-                    'Content-Type': 'application/json',
-                    'x-yunxiao-token': this.token
-                }
-            })
-
-            // 返回响应数据
+            const response: AxiosResponse = await this.requestWithRetry(
+                'getMergeRequest',
+                () =>
+                    axios.get(url, {
+                        headers: this.headers(),
+                        timeout: this.requestTimeoutMs
+                    })
+            )
             return response.data
         } catch (error) {
-            // 输出错误信息到控制台
-            console.error('Error fetching merge request details:', error)
-            // 抛出错误，以便调用者处理
+            this.logRequestFailure('getMergeRequest', error)
             throw error
         }
     }
@@ -298,23 +461,23 @@ class CodeupClient {
      * @throws {Error} 当网络请求失败或处理错误时，抛出错误
      */
     public async getDiffPatches(): Promise<any> {
-        // 构造请求URL
         const url = `${this.baseUrl}/organizations/${this.orgId}/repositories/${this.repoId}/changeRequests/${this.mrLocalId}/diffs/patches`
         try {
-            // 发送GET请求，获取差异补丁信息
-            const response: AxiosResponse = await axios.get(url, {
-                headers: {
-                    'Content-Type': 'application/json',
-                    'x-yunxiao-token': this.token
-                }
-            })
-
-            // 返回响应数据
-            return response.data
+            const response: AxiosResponse = await this.requestWithRetry(
+                'getDiffPatches',
+                () =>
+                    axios.get(url, {
+                        headers: this.headers(),
+                        timeout: this.requestTimeoutMs
+                    })
+            )
+            const data = response.data
+            if (data && Array.isArray(data.patches)) {
+                return data.patches
+            }
+            return data
         } catch (error) {
-            // 输出错误信息到控制台
-            console.error('Error fetching diff patches:', error)
-            // 抛出错误，以便调用者处理
+            this.logRequestFailure('getDiffPatches', error)
             throw error
         }
     }
@@ -331,23 +494,22 @@ class CodeupClient {
      * @throws 当API请求失败或解析响应出错时，抛出错误
      */
     public async getDiff(fromCommitId: string, toCommitId: string): Promise<CompareResult> {
-        // 构造请求URL，包含组织ID、仓库ID和比较的提交ID
-        const url = `${this.baseUrl}/organizations/${this.orgId}/repositories/${this.repoId}/compares?from=${fromCommitId}&to=${toCommitId}`
+        const url = `${this.baseUrl}/organizations/${this.orgId}/repositories/${this.repoId}/compares?from=${encodeURIComponent(fromCommitId)}&to=${encodeURIComponent(toCommitId)}`
         try {
-            // 发起GET请求到构造的URL，同时设置请求头，包含内容类型和认证信息
-            const response: AxiosResponse = await axios.get(url, {
-                headers: {
-                    'Content-Type': 'application/json',
-                    'x-yunxiao-token': this.token
-                }
-            })
-
-            // 返回响应数据，创建CompareResult对象，传入提交者姓名和差异内容
-            return new CompareResult(response.data.committerName, response.data.diffs)
+            const response: AxiosResponse = await this.requestWithRetry(
+                'getDiff',
+                () =>
+                    axios.get(url, {
+                        headers: this.headers(),
+                        timeout: this.requestTimeoutMs
+                    })
+            )
+            return new CompareResult(
+                response.data?.committerName ?? '',
+                response.data?.diffs ?? []
+            )
         } catch (error) {
-            // 打印错误信息到控制台，以便调试和日志记录
-            console.error('Error fetching diff patches:', error)
-            // 抛出错误，以便调用者处理
+            this.logRequestFailure('getDiff', error)
             throw error
         }
     }
@@ -362,45 +524,170 @@ class CodeupClient {
      * @param fromPatchSetId 评论来源的补丁集ID
      * @param toPatchSetId 评论目标的补丁集ID
      */
-    async commentOnMR(r: ReviewResult, fromPatchSetId: string, toPatchSetId: string) {
-        // 构建用于提交评论的URL
+    private async postComment(request: CreateCommentRequest): Promise<any> {
         const url = `${this.baseUrl}/organizations/${this.orgId}/repositories/${this.repoId}/changeRequests/${this.mrLocalId}/comments`
+        const escaped = escapeHtmlContent(request.content)
+        const payload: Record<string, unknown> = {
+            comment_type: request.commentType,
+            content: escaped
+        }
+        if (request.commentType === 'INLINE_COMMENT') {
+            payload.file_path = request.filePath
+            payload.line_number =
+                typeof request.lineNumber === 'number' && request.lineNumber > 0
+                    ? request.lineNumber
+                    : null
+            payload.resolved = request.resolved ?? false
+        }
+        payload.from_patchset_biz_id = request.fromPatchSetId
+        payload.to_patchset_biz_id = request.toPatchSetId
+        payload.patchset_biz_id = request.toPatchSetId
+        payload.draft = request.draft ?? false
         try {
-            // 对评论内容进行HTML转义，以避免XSS攻击
-            const escapedComment = r.comment
-                .replace(/&/g, '&amp;')
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;')
-                .replace(/"/g, '&quot;')
-                .replace(/'/g, '&apos;')
-            // 构建最终的评论内容
-            const comment = `【本评论来自大模型】\n${escapedComment}`
-
-            // 发送POST请求到目标URL，提交评论
-            await axios.post(url, {
-                comment_type: 'INLINE_COMMENT',
-                content: comment,
-                file_path: r.fileName,
-                line_number: r.lineNumber == -1 ? null : r.lineNumber,
-                from_patchset_biz_id: fromPatchSetId,
-                to_patchset_biz_id: toPatchSetId,
-                patchset_biz_id: toPatchSetId,
-                draft: false,
-                resolved: false
-            }, {
-                headers: {
-                    'Content-Type': 'application/json',
-                    'x-yunxiao-token': this.token
-                }
-            })
-
-            // 输出评论信息到控制台，用于调试和日志记录
-            step.info(`Has Commented on ${r.fileName}, line: ${r.lineNumber}:\n${escapedComment}`)
+            const response = await this.requestWithRetry('postComment', () =>
+                axios.post(url, payload, {
+                    headers: this.headers(),
+                    timeout: this.requestTimeoutMs
+                })
+            )
+            const location =
+                request.commentType === 'INLINE_COMMENT'
+                    ? `${request.filePath}:${request.lineNumber}`
+                    : 'GLOBAL_COMMENT'
+            step.info(
+                `Has Commented on ${location}: ${redactText(
+                    escaped.slice(0, 200)
+                )}`
+            )
+            return response.data
         } catch (error) {
-            // 输出错误信息到控制台，并抛出错误，以便调用者处理
-            step.error(`Error fetching diff ${r.fileName} patches: ${error}`)
+            this.logRequestFailure(
+                `postComment ${request.commentType} ${
+                    request.filePath ?? ''
+                }`,
+                error
+            )
             throw error
         }
+    }
+
+    async postInlineComment(
+        content: string,
+        filePath: string,
+        lineNumber: number | undefined,
+        fromPatchSetId: string,
+        toPatchSetId: string
+    ): Promise<any> {
+        return this.postComment({
+            commentType: 'INLINE_COMMENT',
+            content,
+            filePath,
+            lineNumber,
+            fromPatchSetId,
+            toPatchSetId,
+            draft: false,
+            resolved: false
+        })
+    }
+
+    async postGlobalComment(
+        content: string,
+        fromPatchSetId: string,
+        toPatchSetId: string
+    ): Promise<any> {
+        return this.postComment({
+            commentType: 'GLOBAL_COMMENT',
+            content,
+            fromPatchSetId,
+            toPatchSetId,
+            draft: false
+        })
+    }
+
+    async commentOnMR(r: ReviewResult, fromPatchSetId: string, toPatchSetId: string) {
+        const lineNumber = (r as ReviewResult & {lineNumber?: number}).lineNumber
+        await this.postInlineComment(
+            `【本评论来自大模型】\n${r.comment}`,
+            r.fileName,
+            lineNumber === -1 ? undefined : lineNumber,
+            fromPatchSetId,
+            toPatchSetId
+        )
+    }
+
+    async listComments(): Promise<CodeupCommentItem[]> {
+        const url = `${this.baseUrl}/organizations/${this.orgId}/repositories/${this.repoId}/changeRequests/${this.mrLocalId}/comments/list`
+        const response: AxiosResponse = await this.requestWithRetry(
+            'listComments',
+            () =>
+                axios.get(url, {
+                    headers: this.headers(),
+                    timeout: this.requestTimeoutMs
+                })
+        )
+        const data = response.data
+        if (Array.isArray(data)) {
+            return data as CodeupCommentItem[]
+        }
+        if (data && typeof data === 'object') {
+            if (Array.isArray((data as any).result)) {
+                return (data as any).result as CodeupCommentItem[]
+            }
+            if (Array.isArray((data as any).comments)) {
+                return (data as any).comments as CodeupCommentItem[]
+            }
+            if (Array.isArray((data as any).data)) {
+                return (data as any).data as CodeupCommentItem[]
+            }
+        }
+        return []
+    }
+
+    async listRepositoryFiles(ref: string): Promise<string[]> {
+        const endpoints = [
+            `${this.baseUrl}/organizations/${this.orgId}/repositories/${this.repoId}/files?ref=${encodeURIComponent(ref)}`,
+            `${this.baseUrl}/organizations/${this.orgId}/repositories/${this.repoId}/tree?ref=${encodeURIComponent(ref)}`
+        ]
+        for (const url of endpoints) {
+            try {
+                const response: AxiosResponse = await this.requestWithRetry(
+                    'listRepositoryFiles',
+                    () =>
+                        axios.get(url, {
+                            headers: this.headers(),
+                            timeout: this.requestTimeoutMs
+                        })
+                )
+                const data = response.data
+                const items = Array.isArray(data)
+                    ? data
+                    : Array.isArray(data?.result)
+                      ? data.result
+                      : Array.isArray(data?.files)
+                        ? data.files
+                        : []
+                const paths: string[] = []
+                for (const item of items) {
+                    if (typeof item === 'string') {
+                        paths.push(item)
+                    } else if (item && typeof item === 'object') {
+                        const candidate =
+                            (item as any).filePath ??
+                            (item as any).path ??
+                            (item as any).name
+                        if (typeof candidate === 'string') {
+                            paths.push(candidate)
+                        }
+                    }
+                }
+                if (paths.length > 0 || items.length === 0) {
+                    return paths
+                }
+            } catch (error) {
+                this.logRequestFailure('listRepositoryFiles', error)
+            }
+        }
+        return []
     }
 
     getMRUrl() {
@@ -408,5 +695,7 @@ class CodeupClient {
     }
 
 }
+
+export {CodeupClient}
 
 export default CodeupClient

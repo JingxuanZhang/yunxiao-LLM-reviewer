@@ -61,7 +61,6 @@ export class IParams {
             return null
         }
         const sources: CodeSource[] = JSON.parse(this.sources)
-        console.log('getCurrentSourceWithMr >>>>>> sources: ', sources)
         const currentSource = sources.filter(
             source => source.type === 'codeup' && source.name === this.source!
         )
