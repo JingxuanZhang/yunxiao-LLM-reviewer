@@ -15,10 +15,10 @@ items:
     name: modelName
     type: select
     datasource:
-      - label: deepseek-r1
-        value: deepseek-r1
-      - label: deepseek-v3
-        value: deepseek-v3
+      - label: deepseek-v4-pro
+        value: deepseek-v4-pro
+      - label: deepseek-flash
+        value: deepseek-flash
       - label: qwen-max
         value: qwen-max
       - label: qwen-turbo-latest

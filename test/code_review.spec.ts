@@ -612,6 +612,15 @@ describe('code_review', () => {
                 const first = await runOnce()
                 expect(first.postedCommentKeys).to.have.length(3)
                 expect(createCommentRequests(mock)).to.have.length(3)
+                const listCommentRequests = mock.requests.filter(
+                    request => request.url.includes('/comments/list')
+                )
+                expect(listCommentRequests.length).to.be.greaterThan(0)
+                expect(
+                    listCommentRequests.every(
+                        request => request.method === 'post'
+                    )
+                ).to.equal(true)
 
                 mock.setResponse('commentsList', {
                     result: first.postedCommentKeys.map((key, index) => ({

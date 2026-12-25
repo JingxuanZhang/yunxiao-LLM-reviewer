@@ -620,7 +620,7 @@ class CodeupClient {
         const response: AxiosResponse = await this.requestWithRetry(
             'listComments',
             () =>
-                axios.get(url, {
+                axios.post(url, {}, {
                     headers: this.headers(),
                     timeout: this.requestTimeoutMs
                 })
