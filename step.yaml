@@ -2,6 +2,8 @@
 apiVersion: V2
 kind: DefaultJob
 id: PaymentSpecReviewStep
+sign: PaymentSpecReviewStep
+image: node:18
 name: 支付规范 AI 代码审查
 description: 基于支付开发规范精简版对 Codeup 合并请求进行 AI 风险审查，仅提供风险等级建议，最终合并由人工决策
 helpUrl: https://help.aliyun.com/zh/yunxiao/user-guide/use-flow-cli-to-customize-development-steps

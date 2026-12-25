@@ -12,7 +12,7 @@ services:
       REVIEW_FIXTURES_DIR: /workspace/fixtures
       REPO_ROOT_IN_CONTAINER: /workspace/repo
     volumes:
-      - ..:/workspace/yunxiao-review-step
+      - ../..:/workspace
       - review-step-node_modules:/workspace/yunxiao-review-step/node_modules
       - ${REPO_PATH:-../..}:/workspace/repo:ro
       - ${FIXTURES_PATH:-../test/fixtures}:/workspace/fixtures:ro
