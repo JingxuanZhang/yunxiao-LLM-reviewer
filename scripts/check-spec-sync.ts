@@ -486,6 +486,9 @@ export function runSpecSyncCheck(
         )
         const skillPathAbs = path.resolve(root, skillConfig.path)
         if (!fs.existsSync(skillPathAbs)) {
+            const message = `设计技能 ${skillConfig.id} 文件不存在: ${skillConfig.path}`
+            pushUnique(report.skillRefMismatches, message)
+            fail(message)
             continue
         }
         const skillContent = fs.readFileSync(skillPathAbs, 'utf8')

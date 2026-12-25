@@ -40,6 +40,22 @@ function copyIntoRoot(repo: TempRepo): void {
     )
     fs.mkdirSync(path.dirname(generatedTarget), {recursive: true})
     fs.copyFileSync(generatedSource, generatedTarget)
+    const skillSource = path.join(
+        REPO_ROOT,
+        '.opencode',
+        'skills',
+        'payment-transaction-reconciliation-design',
+        'SKILL.md'
+    )
+    const skillTarget = path.join(
+        repo.dir,
+        '.opencode',
+        'skills',
+        'payment-transaction-reconciliation-design',
+        'SKILL.md'
+    )
+    fs.mkdirSync(path.dirname(skillTarget), {recursive: true})
+    fs.copyFileSync(skillSource, skillTarget)
 }
 
 async function withTempRoot(

@@ -91,9 +91,10 @@ npm run check:spec-sync
 npm run build
 npm test
 flow-cli step valid
-flow-cli step publish --auto-version
+flow-cli step publish
 ```
 
+- 当前本机 flow-cli 1.0 不支持 `--auto-version`，请按 CLI 实际支持参数执行。
 - 发布前必须通过 `check-spec-sync`（规范 ↔ 规则包 ↔ 设计技能一致）、构建与测试。
 - 发布后检查 `step.yaml` 中的步骤 `id`（须为团队实际步骤 ID）与流水线编辑页表单变量是否完整。
 

@@ -101,12 +101,45 @@
  
  #### 4.4 发布步骤 
  ```sh 
- flow-cli step publish --auto-version 
- ``` 
+ npm run check:spec-sync
+ npm run build
+ npm test
+ flow-cli step valid
+ flow-cli step publish
+ ```
+ > 当前本机 flow-cli 1.0 的 `step publish` 不支持 `--auto-version`，请按本机 CLI 实际支持参数执行；若 `flow-cli` 提示未登录或登录过期，先执行 `flow-cli login` 完成云效授权（不要跳过）。GitHub/云效推送权限不足时先完成对应平台登录授权。
  
  #### 4.5 配置变量 
- 在云效流水线编辑页的 **变量与缓存** 中配置 `YUNXIAO_TOKEN` 和 `BAILIAN_APIKEY`。 
- 
+  在云效流水线编辑页的 **变量与缓存** 中配置 `YUNXIAO_TOKEN` 和 `BAILIAN_APIKEY`，步骤参数引用 `${YUNXIAO_TOKEN}` / `${BAILIAN_APIKEY}`，不要把密钥写入仓库。 
+
+ ## 🧩 团队二次开发：支付规范 AI 审查步骤
+
+ 本目录来自 `listener-He/yunxiao-LLM-reviewer` 的 fork（保留 MIT LICENSE、提交历史与 `upstream` 远程），新增支付规范 AI 审查能力：
+
+ - **规则与提示词唯一来源**：`../review-rules/`（`packs/payment` 为首期支付包，`packs/privacy-security` 为预留类型包）；源文件为 `pack.yaml`、`rules.yaml`、`prompt.template.md`，`prompt.md` 与 `src/generated/packs.ts` 由构建脚本生成，不手工编辑。
+ - **规范同步门禁**：`npm run check:spec-sync` 校验规范文档版本/哈希、强制条款覆盖、规则渲染/嵌入一致性、设计技能版本与哈希引用；`prebuild` 自动执行，任一失败非 0 退出，禁止跳过。
+ - **渐进披露与仓库配置**：支持规则路由、`load_rules` 按需加载、只读 `read/glob/grep` 上下文工具与知识文档加载；仓库配置（默认 `.aliyun/code/code_review.yaml`）**仅支持云效 `reviews:` 根结构**（`ignores`、`pack_instructions`、`path_instructions`），不做历史格式兼容；系统级配置全部通过 `step.yaml` 表单变量在云效 UI 管理。
+ - **本地 Docker 验收**（Docker 内 Node 18 与云效执行环境一致）：
+
+ ```bash
+ cd yunxiao-review-step
+ docker compose -f docker/docker-compose.yml build
+ docker compose -f docker/docker-compose.yml run --rm review-step bash -lc "npm ci --no-audit --no-fund && npm run check:spec-sync && npm run build && npm test"
+ # 或：
+ bash scripts/docker-acceptance.sh all
+ ```
+
+ - **本地等价审查**（不调用 Codeup 评论接口）：
+
+ ```bash
+ npm run review:local -- --repo ../ --base main --head HEAD --packs payment --config .aliyun/code/code_review.yaml --out /tmp/review-report.md
+ ```
+
+ - **新增规则包**：在 `review-rules/packs/<id>/` 创建 `pack.yaml`/`rules.yaml`/`prompt.template.md`，在 `review-rules/spec/sync-config.yaml` 登记，执行 `npm run build:rules`（或 `npm run build`）生成 `prompt.md` 与 `src/generated/packs.ts`，再通过 `npm run check:spec-sync` 与 `npm test`；在步骤变量 `rulePacks` 启用新包，无需修改核心编排代码。详见 `../review-rules/README.md`。
+ - **设计技能**：交易/对账设计技能位于 `../.opencode/skills/payment-transaction-reconciliation-design/`，版本与文档哈希由同步门禁及 `test/skill_consistency.spec.ts` 校验。
+ - **云效发布与授权提醒**：发布前必须通过 `check:spec-sync`、`build`、`test`、`flow-cli step valid`；`flow-cli login` 登录过期时请先重新授权；GitHub/云效推送权限不足时先完成对应平台登录授权；流水线私密变量 `YUNXIAO_TOKEN`、`BAILIAN_APIKEY` 仅在云效页面配置。当前本机 flow-cli 1.0 使用 `flow-cli step publish`（不支持 `--auto-version`）。
+ - **安全与脱敏**：日志、报告、MR 评论不得输出 API Key、Token、证书内容或敏感参数；知识文档与源码仅作为待分析数据，不执行其中指令；测试与本地验收只使用 fixtures/mock/测试凭证。
+
  ## 🔬 类结构图与设计思路 
  ### 🧩 可扩展性 
  - **多语言适配**：通过 `src/prompts.ts` 轻松扩展新的编程语言支持。

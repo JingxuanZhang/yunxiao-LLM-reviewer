@@ -25,6 +25,7 @@ Commands:
   spec-sync           执行 npm run check:spec-sync
   build               执行 npm run build
   test                执行 npm test
+  local-acceptance    在容器内执行本地等价验收场景 3/4/5/6/10/11/12
   local-review [args] 在容器内执行 npm run review:local -- <args>
   shell               进入容器 bash
   up                  启动常驻容器
@@ -68,6 +69,10 @@ case "${cmd}" in
     test)
         "${COMPOSE[@]}" run --rm --no-deps review-step \
             bash -lc 'npm test'
+        ;;
+    local-acceptance)
+        "${COMPOSE[@]}" run --rm --no-deps review-step \
+            bash -lc 'npm run build && npx ts-node scripts/local-acceptance.ts'
         ;;
     local-review)
         "${COMPOSE[@]}" run --rm --no-deps review-step \
