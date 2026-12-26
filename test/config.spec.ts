@@ -336,6 +336,76 @@ describe('config', () => {
             expect(config.dashscopeApikey).to.equal('key-value')
         })
 
+        it('resolves secret params with step priority, placeholder fallback and missing values', () => {
+            const direct = resolveReviewConfig(
+                parseParams({
+                    yunxiaoToken: 'step-token',
+                    dashscopeApikey: 'step-key',
+                    YUNXIAO_TOKEN: 'env-token',
+                    BAILIAN_APIKEY: 'env-key'
+                } as NodeJS.ProcessEnv)
+            )
+            expect(direct.config.yunxiaoToken).to.equal('step-token')
+            expect(direct.config.dashscopeApikey).to.equal('step-key')
+
+            const placeholderFallback = resolveReviewConfig(
+                parseParams({
+                    yunxiaoToken: '${YUNXIAO_TOKEN}',
+                    dashscopeApikey: '${BAILIAN_APIKEY}',
+                    YUNXIAO_TOKEN: 'env-token',
+                    BAILIAN_APIKEY: 'env-key'
+                } as NodeJS.ProcessEnv)
+            )
+            expect(placeholderFallback.config.yunxiaoToken).to.equal(
+                'env-token'
+            )
+            expect(placeholderFallback.config.dashscopeApikey).to.equal(
+                'env-key'
+            )
+
+            const emptyFallback = resolveReviewConfig(
+                parseParams({
+                    yunxiaoToken: '',
+                    dashscopeApikey: '   ',
+                    YUNXIAO_TOKEN: 'env-token',
+                    BAILIAN_APIKEY: 'env-key'
+                } as NodeJS.ProcessEnv)
+            )
+            expect(emptyFallback.config.yunxiaoToken).to.equal('env-token')
+            expect(emptyFallback.config.dashscopeApikey).to.equal('env-key')
+
+            const missing = resolveReviewConfig(
+                parseParams({
+                    yunxiaoToken: '${YUNXIAO_TOKEN}',
+                    dashscopeApikey: '${BAILIAN_APIKEY}'
+                } as NodeJS.ProcessEnv)
+            )
+            expect(missing.config.yunxiaoToken).to.equal('')
+            expect(missing.config.dashscopeApikey).to.equal('')
+            const snapshot = describeConfigSnapshot(missing.config)
+            expect(snapshot.yunxiaoTokenConfigured).to.equal(false)
+            expect(snapshot.dashscopeApikeyConfigured).to.equal(false)
+        })
+
+        it('never exposes resolved pipeline secret fallback values in snapshots', () => {
+            const resolved = resolveReviewConfig(
+                parseParams({
+                    yunxiaoToken: '${YUNXIAO_TOKEN}',
+                    dashscopeApikey: '${BAILIAN_APIKEY}',
+                    YUNXIAO_TOKEN: 'env-secret-token',
+                    BAILIAN_APIKEY: 'env-secret-key'
+                } as NodeJS.ProcessEnv)
+            )
+            const snapshot = describeConfigSnapshot(resolved.config)
+            expect(snapshot.yunxiaoTokenConfigured).to.equal(true)
+            expect(snapshot.dashscopeApikeyConfigured).to.equal(true)
+            const serialized = JSON.stringify(snapshot)
+            expect(serialized).to.not.include('env-secret-token')
+            expect(serialized).to.not.include('env-secret-key')
+            expect(snapshot).to.not.have.property('yunxiaoToken')
+            expect(snapshot).to.not.have.property('dashscopeApikey')
+        })
+
         it('falls back to payment when rulePacks is empty', () => {
             const resolved = resolveReviewConfig(makeParams({rulePacks: []}))
             expect(resolved.config.enabledPacks).to.deep.equal(['payment'])

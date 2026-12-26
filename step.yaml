@@ -15,10 +15,10 @@ items:
     name: modelName
     type: select
     datasource:
-      - label: deepseek-v4-pro
-        value: deepseek-v4-pro
       - label: deepseek-flash
         value: deepseek-flash
+      - label: deepseek-v4-pro
+        value: deepseek-v4-pro
       - label: qwen-max
         value: qwen-max
       - label: qwen-turbo-latest
@@ -27,36 +27,42 @@ items:
         value: qwen-turbo
       - label: qwen-plus
         value: qwen-plus
-    value: deepseek-v3
+    value: deepseek-flash
     description: 使用的 OpenAI 兼容模型名称
   - label: 模型服务地址
     name: aiBaseUrl
     type: input
     value: "https://dashscope.aliyuncs.com/compatible-mode/v1"
     description: OpenAI 兼容接口 Base URL
-  - label: 模型 API Key
+  - label: 模型 API Key（可选）
     name: dashscopeApikey
     type: password
-    description: 模型服务 API Key，建议引用流水线私密变量 ${BAILIAN_APIKEY}
+    description: 可选；步骤变量非空时优先使用，留空或填写 ${BAILIAN_APIKEY} 占位引用时回退读取流水线环境变量 BAILIAN_APIKEY；均未配置时模型服务不可用
+    rules:
+      - require: false
   - label: 模型温度
     name: temperature
     type: input
     value: "0.2"
     description: 采样温度，取值 0 到 2
-  - label: 旧版自定义提示词
+  - label: 旧版自定义提示词（可选）
     name: llmChatPrompt
     type: textarea
     value: ""
-    description: 兼容旧参数；留空时使用规则包提示词，非空时作为附加指令且不能覆盖内置安全与输出契约
+    rules:
+      - require: false
+    description: 可选，仅兼容旧流水线且建议留空；留空时使用规则包提示词，非空时作为附加指令且不能覆盖内置安全与输出契约
   - label: 模型超时时间（毫秒）
     name: llmTimeoutMs
     type: input
     value: "600000"
     description: 单次模型调用超时时间，默认 600000 毫秒
-  - label: 云效 Token
+  - label: 云效 Token（可选）
     name: yunxiaoToken
     type: password
-    description: 云效访问令牌（代码只读 + 合并请求读写），建议引用流水线私密变量 ${YUNXIAO_TOKEN}
+    rules:
+      - require: false
+    description: 可选；云效访问令牌（代码只读 + 合并请求读写）。步骤变量非空时优先使用，留空或填写 ${YUNXIAO_TOKEN} 占位引用时回退读取流水线环境变量 YUNXIAO_TOKEN
   - label: 启用规则包
     name: rulePacks
     type: input
@@ -67,16 +73,20 @@ items:
     type: input
     value: ".aliyun/code/code_review.yaml"
     description: 目标仓库规则配置文件路径，仅采用云效 reviews 根结构
-  - label: 额外忽略规则
+  - label: 额外忽略规则（可选）
     name: ignorePaths
     type: textarea
+    rules:
+      - require: false
     value: ""
-    description: 额外忽略 glob，每行一个，追加在仓库 reviews.ignores 之后，支持 ! 否定
-  - label: 额外知识文档路径
+    description: 可选；留空时仅使用仓库 reviews.ignores。非空时每行一个 glob，追加在仓库 reviews.ignores 之后，支持 ! 否定
+  - label: 额外知识文档路径（可选）
     name: knowledgePaths
     type: textarea
     value: ""
-    description: 额外业务知识文档路径，每行一个精确路径或通配路径
+    rules:
+      - require: false
+    description: 可选；留空时仅使用自动发现清单（由 knowledgeDiscovery/includeDirectoryKnowledge 控制）。非空时每行一个精确路径或通配路径，追加到自动发现清单
   - label: 自动发现项目约定文件
     name: knowledgeDiscovery
     type: checkbox

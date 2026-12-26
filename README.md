@@ -73,9 +73,11 @@
  | 参数名称 | 描述 | 
  | ---- | ---- | 
  | `modelName` | 大模型名称（例如 qwen-max、deepseek-v3） | 
- | `yunxiaoToken` | 云效 Token（需具备代码只读、MR读写权限） | 
- | `dashscopeApikey` | 大模型 API Key | 
- | `llmChatPrompt` | **[新特性]** 自定义提示词。**强烈建议留空**，系统会自动根据文件类型加载内置的架构师级 Prompt。 | 
+ | `yunxiaoToken` | 云效 Token（可选，代码只读 + MR 读写）；步骤变量非空时优先使用，留空或填写 `${YUNXIAO_TOKEN}` 占位引用时回退读取流水线环境变量 `YUNXIAO_TOKEN` | 
+ | `dashscopeApikey` | 大模型 API Key（可选）；步骤变量非空时优先使用，留空或填写 `${BAILIAN_APIKEY}` 占位引用时回退读取流水线环境变量 `BAILIAN_APIKEY`；均未配置时报告 `unavailable` | 
+ | `llmChatPrompt` | **可选，仅兼容旧流水线，建议留空**；留空使用规则包提示词，非空时作为附加指令且不能覆盖内置安全与输出契约 | 
+ | `ignorePaths` | 可选；留空时仅使用仓库 `reviews.ignores`，非空时每行一个 glob 追加在 `reviews.ignores` 之后（支持 `!` 否定） | 
+ | `knowledgePaths` | 可选；留空时仅使用自动发现清单（由 `knowledgeDiscovery`/`includeDirectoryKnowledge` 控制），非空时每行一个精确或通配路径追加到自动发现清单 | 
  | `temperature` | 模型温度值（建议 0.2 以保持输出稳定性） | 
  | `aiBaseUrl` | 大模型 API 的基础 URL（可选，默认值为 `https://dashscope.aliyuncs.com/compatible-mode/v1`） | 
  
@@ -103,14 +105,15 @@
  ```sh 
  npm run check:spec-sync
  npm run build
+ npm run check:bundle
  npm test
  flow-cli step valid
- flow-cli step publish
+ flow-cli step publish --auto-version
  ```
- > 当前本机 flow-cli 1.0 的 `step publish` 不支持 `--auto-version`，请按本机 CLI 实际支持参数执行；若 `flow-cli` 提示未登录或登录过期，先执行 `flow-cli login` 完成云效授权（不要跳过）。GitHub/云效推送权限不足时先完成对应平台登录授权。
+ > 本机 flow-cli 1.0.32 的 `step publish` 已支持 `--auto-version`；`npm run build` 会自动执行 `check:bundle` 校验 `dist/index.js` 已嵌入当前规则包 `ruleId`、规范版本/哈希与提示词内容且运行期不依赖外部 `../review-rules`。不要未经构建与 `check:bundle` 直接使用 `--skip-build` 发布；若 `flow-cli` 提示未登录或登录过期，先执行 `flow-cli login` 完成云效授权（不要跳过）。GitHub/云效推送权限不足时先完成对应平台登录授权。
  
  #### 4.5 配置变量 
-  在云效流水线编辑页的 **变量与缓存** 中配置 `YUNXIAO_TOKEN` 和 `BAILIAN_APIKEY`，步骤参数引用 `${YUNXIAO_TOKEN}` / `${BAILIAN_APIKEY}`，不要把密钥写入仓库。 
+   在云效流水线编辑页的 **变量与缓存** 中配置 `YUNXIAO_TOKEN` 和 `BAILIAN_APIKEY`，步骤参数可留空或引用 `${YUNXIAO_TOKEN}` / `${BAILIAN_APIKEY}`；解析顺序为：步骤变量非空且非占位引用时优先使用，否则回退读取流水线环境变量 `YUNXIAO_TOKEN` / `BAILIAN_APIKEY`，均未配置时不会静默通过。不要把密钥写入仓库。
 
  ## 🧩 团队二次开发：支付规范 AI 审查步骤
 
@@ -135,9 +138,11 @@
  npm run review:local -- --repo ../ --base main --head HEAD --packs payment --config .aliyun/code/code_review.yaml --out /tmp/review-report.md
  ```
 
+ 目标仓库与 MR 在本地通过 `--repo` + `--base/--head`（或 `--diff-file`）声明；模拟 Flow 步骤入口时通过 `ORGANIZATION_ID`、`source` 与 `SOURCES` JSON 声明 `codeupMrLocalId/projectId/repo`。样例见 `../specs/001-payment-spec-ai-review/acceptance/us2-mr10-local-simulation.md`。
+
  - **新增规则包**：在 `review-rules/packs/<id>/` 创建 `pack.yaml`/`rules.yaml`/`prompt.template.md`，在 `review-rules/spec/sync-config.yaml` 登记，执行 `npm run build:rules`（或 `npm run build`）生成 `prompt.md` 与 `src/generated/packs.ts`，再通过 `npm run check:spec-sync` 与 `npm test`；在步骤变量 `rulePacks` 启用新包，无需修改核心编排代码。详见 `../review-rules/README.md`。
  - **设计技能**：交易/对账设计技能位于 `../.opencode/skills/payment-transaction-reconciliation-design/`，版本与文档哈希由同步门禁及 `test/skill_consistency.spec.ts` 校验。
- - **云效发布与授权提醒**：发布前必须通过 `check:spec-sync`、`build`、`test`、`flow-cli step valid`；`flow-cli login` 登录过期时请先重新授权；GitHub/云效推送权限不足时先完成对应平台登录授权；流水线私密变量 `YUNXIAO_TOKEN`、`BAILIAN_APIKEY` 仅在云效页面配置。当前本机 flow-cli 1.0 使用 `flow-cli step publish`（不支持 `--auto-version`）。
+ - **云效发布与授权提醒**：发布前必须通过 `check:spec-sync`、`build`（含 `check:bundle` 嵌入校验）、`test`、`flow-cli step valid`；即使使用 `--skip-build` 也必须在发布前重新构建并通过 `npm run check:bundle`，禁止直接跳过校验发布。`flow-cli login` 登录过期时请先重新授权；GitHub/云效推送权限不足时先完成对应平台登录授权；流水线私密变量 `YUNXIAO_TOKEN`、`BAILIAN_APIKEY` 仅在云效页面配置。本机 flow-cli 1.0.32 使用 `flow-cli step publish --auto-version` 发布（仅打包步骤目录，不包含 `node_modules`/`lib`）。已发布 `PaymentSpecReviewStep` v0.0.1（stepID 29989）的发布副本与当次 `dist` 哈希一致且包含规则嵌入证据见 `../specs/001-payment-spec-ai-review/acceptance/us2-published-bundle-evidence.md`。
  - **安全与脱敏**：日志、报告、MR 评论不得输出 API Key、Token、证书内容或敏感参数；知识文档与源码仅作为待分析数据，不执行其中指令；测试与本地验收只使用 fixtures/mock/测试凭证。
 
  ## 🔬 类结构图与设计思路 

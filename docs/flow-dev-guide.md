@@ -45,7 +45,9 @@ npm run check:spec-sync && npm run build && npm test
 
 ### 2.2 `step.yaml` 约定
 
-- 每个变量必须有 `label`、`name`、`type`、`description` 与合理默认值；密钥类变量使用密码类型并提示引用 `${SECRET_VAR}`。
+- 每个变量必须有 `label`、`name`、`type`、`description` 与合理默认值；密钥类变量使用密码类型（`password`）并提示引用 `${SECRET_VAR}`。
+- 三个兼容/追加类变量 `llmChatPrompt`、`ignorePaths`、`knowledgePaths` 必须标注为“可选”，且均不得设置为必填：`llmChatPrompt` 仅兼容旧流水线并建议留空（留空使用规则包提示词）；`ignorePaths` 留空时仅使用仓库 `reviews.ignores`；`knowledgePaths` 留空时仅使用自动发现清单（由 `knowledgeDiscovery`/`includeDirectoryKnowledge` 控制）。
+- 密钥解析优先级：步骤变量 `yunxiaoToken`/`dashscopeApikey` 可选；步骤变量非空且不是 `${YUNXIAO_TOKEN}`/`${BAILIAN_APIKEY}` 占位引用时优先使用；留空或为占位引用时回退读取流水线环境变量 `YUNXIAO_TOKEN`/`BAILIAN_APIKEY`；两者均未配置时不静默通过。
 - 选项类变量使用云效支持的枚举/下拉类型与 `datasource`。
 - 必要时使用 `showCondition` 控制联动展示。
 - `apiVersion` 与控件 `type` 的具体取值以 `flow-cli step valid` 校验结果为准；若当前校验不接受现有写法，则收敛为 CLI 接受的官方语法并同步更新文档与测试。
@@ -89,14 +91,16 @@ flow-cli step valid
 cd yunxiao-review-step
 npm run check:spec-sync
 npm run build
+npm run check:bundle
 npm test
 flow-cli step valid
-flow-cli step publish
+flow-cli step publish --auto-version
 ```
 
-- 当前本机 flow-cli 1.0 不支持 `--auto-version`，请按 CLI 实际支持参数执行。
-- 发布前必须通过 `check-spec-sync`（规范 ↔ 规则包 ↔ 设计技能一致）、构建与测试。
-- 发布后检查 `step.yaml` 中的步骤 `id`（须为团队实际步骤 ID）与流水线编辑页表单变量是否完整。
+- 本机 flow-cli 1.0.32 已支持 `--auto-version`（自动递增 patch 版本）；`npm run build` 会自动执行 `check:bundle`，校验 `dist/index.js` 包含当前规则包的 `ruleId`、规范版本/哈希与提示词正文且运行期不依赖外部 `../review-rules`。**禁止未经构建与 `check:bundle` 校验直接使用 `--skip-build` 发布**；如确需 `--skip-build`，必须先在最新代码上执行 `npm run build`（或 `npm run check:bundle`）并确认通过。
+- 发布前必须通过 `check-spec-sync`（规范 ↔ 规则包 ↔ 设计技能一致）、构建、嵌入校验与测试。
+- 已发布 `PaymentSpecReviewStep` v0.0.1（stepID 29989）的发布副本与当次 `dist` 哈希一致且包含规则嵌入证据记录于 `../specs/001-payment-spec-ai-review/acceptance/us2-published-bundle-evidence.md`；复核命令：`npm run check:bundle -- --bundle <发布副本>/dist/index.js`。修改 `step.yaml` 或源码后需重新构建并发布新版本。
+- 发布后检查 `step.yaml` 中的步骤 `id`（须为团队实际步骤 ID）与流水线编辑页表单变量是否完整；可用 `flow-cli step list` 与 `flow-cli step get <sign> <version>` 核对已发布内容。
 
 ## 4. 私密变量与密钥管理
 
@@ -107,10 +111,16 @@ flow-cli step publish
 | `YUNXIAO_TOKEN` | Codeup OpenAPI 访问 | 代码只读 + 合并请求读写 |
 | `BAILIAN_APIKEY` | OpenAI 兼容模型 API Key | 仅用于模型调用 |
 
-步骤参数中通过引用方式使用：
+步骤参数中可直接留空或通过引用方式使用：
 
 - `yunxiaoToken: ${YUNXIAO_TOKEN}`
 - `dashscopeApikey: ${BAILIAN_APIKEY}`
+
+解析优先级（`src/params.ts`）：
+
+1. 步骤变量 `yunxiaoToken`/`dashscopeApikey` 非空且不是占位引用（`${YUNXIAO_TOKEN}`/`${BAILIAN_APIKEY}`）时优先使用步骤变量；
+2. 步骤变量留空或为上述占位引用时，回退读取流水线环境变量 `YUNXIAO_TOKEN`/`BAILIAN_APIKEY`；
+3. 两者均未配置时返回空串，日志/报告只显示未配置标记（脱敏为 `***configured***`），不会静默伪装为审查通过。
 
 本地开发时可将密钥放入未提交的 `.env` 或通过 shell 环境变量注入；`.env*` 已在 `.gitignore` / `.dockerignore` 中排除。任何情况下都不要把真实密钥提交到 Git 历史或输出到日志。
 
@@ -203,4 +213,5 @@ flow-cli step valid
 | Docker 连接失败 | 启动 Docker Desktop / Docker 服务，确认 `docker info` 可用 |
 | `npm ci` 与 lockfile 不一致 | 在 `yunxiao-review-step/` 执行 `npm install --registry=https://registry.npmmirror.com` 更新 `package-lock.json` 后重试 |
 | 规范同步门禁失败 | 按 `SpecSyncReport` 同步规范索引、规则包、`prompt.md`、包版本与设计技能引用，禁止跳过门禁 |
+| `check:bundle` 失败 | 先执行 `npm run build` 重新生成 `src/generated/packs.ts` 与 `dist/index.js`，确认提示词包已嵌入且源码未在运行期读取外部 `../review-rules`，修复后再发布 |
 | 推送时提示无权限 | 确认已完成 GitHub/云效登录授权并配置了正确 `origin` |

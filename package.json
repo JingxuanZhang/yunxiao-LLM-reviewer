@@ -9,8 +9,9 @@
   "scripts": {
     "prebuild": "npm run check:spec-sync",
     "build:rules": "ts-node scripts/build-rule-packs.ts",
-    "build": "npm run build:rules && tsc && ncc build lib/index.js -o dist --source-map --license licenses.txt",
+    "build": "npm run build:rules && tsc && ncc build lib/index.js -o dist --source-map --license licenses.txt && npm run check:bundle",
     "check:spec-sync": "ts-node scripts/check-spec-sync.ts",
+    "check:bundle": "ts-node scripts/check-bundle.ts",
     "test": "mocha -r ts-node/register \"test/**/*.spec.ts\"",
     "review:local": "ts-node src/local_review.ts",
     "lint": "eslint src --ext .ts",

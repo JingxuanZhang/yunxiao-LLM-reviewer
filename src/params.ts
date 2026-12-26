@@ -5,6 +5,11 @@ import type {ContextMode, InfraFailureMode} from './types'
 export const SECRET_PARAM_FIELDS = ['yunxiaoToken', 'dashscopeApikey'] as const
 export type SecretParamField = (typeof SECRET_PARAM_FIELDS)[number]
 
+export const SECRET_ENV_FALLBACKS: Record<SecretParamField, readonly string[]> = {
+    yunxiaoToken: ['YUNXIAO_TOKEN'],
+    dashscopeApikey: ['BAILIAN_APIKEY']
+}
+
 export const DEFAULT_MODEL_NAME = 'deepseek-v3'
 export const DEFAULT_AI_BASE_URL =
     'https://dashscope.aliyuncs.com/compatible-mode/v1'
@@ -171,6 +176,53 @@ function readOptionalString(
     return raw
 }
 
+function isSecretPlaceholder(
+    value: string,
+    field: SecretParamField
+): boolean {
+    const trimmed = value.trim()
+    const names = new Set<string>([field, ...SECRET_ENV_FALLBACKS[field]])
+    for (const name of names) {
+        if (
+            trimmed === `\${${name}}` ||
+            trimmed === `$${name}`
+        ) {
+            return true
+        }
+    }
+    return false
+}
+
+export function resolveSecretParam(
+    env: NodeJS.ProcessEnv,
+    field: SecretParamField
+): string {
+    const raw = readEnv(env, field)
+    if (raw !== undefined) {
+        const trimmed = raw.trim()
+        if (
+            trimmed.length > 0 &&
+            !isSecretPlaceholder(trimmed, field)
+        ) {
+            return trimmed
+        }
+    }
+    for (const fallbackName of SECRET_ENV_FALLBACKS[field]) {
+        const fallback = env[fallbackName]
+        if (typeof fallback !== 'string') {
+            continue
+        }
+        const trimmed = fallback.trim()
+        if (
+            trimmed.length > 0 &&
+            !isSecretPlaceholder(trimmed, field)
+        ) {
+            return trimmed
+        }
+    }
+    return ''
+}
+
 function parseContextMode(value: string | undefined): ContextMode {
     const normalized = (value ?? '').trim().toLowerCase()
     if (normalized === 'auto' || normalized === 'single_shot') {
@@ -207,12 +259,12 @@ export function parseParams(env: NodeJS.ProcessEnv = process.env): IParams {
     params.projectDir = env.PROJECT_DIR ?? ''
     params.buildJobID = parseNumber(env.BUILD_JOB_ID, 0, {integer: true})
 
-    params.yunxiaoToken = readOptionalString(env, 'yunxiaoToken')
+    params.yunxiaoToken = resolveSecretParam(env, 'yunxiaoToken')
     params.orgId = env.ORGANIZATION_ID ?? ''
     params.source = env.source ?? ''
     params.sources = env.SOURCES ?? ''
 
-    params.dashscopeApikey = readOptionalString(env, 'dashscopeApikey')
+    params.dashscopeApikey = resolveSecretParam(env, 'dashscopeApikey')
     params.modelName =
         readEnv(env, 'modelName')?.trim() || DEFAULT_MODEL_NAME
     params.llmChatPrompt = readOptionalString(env, 'llmChatPrompt')
